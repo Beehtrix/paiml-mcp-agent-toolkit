@@ -208,23 +208,49 @@ fn cleanup_coverage_artifacts(project_dir: &Path) {
     }
 }
 
-/// Parse coverage percentage from llvm-cov output
+/// Parse line coverage percentage from llvm-cov output
+///
+/// `cargo llvm-cov` prints one `TOTAL` row with a count, a missed count and a
+/// percentage for regions, functions, lines and branches. The coverage gate
+/// compares the limit with line coverage, the same value the other commands
+/// report, so read the percentage of the third group (lines). A percentage of
+/// nothing is `-`; such a row has no line coverage and reads as 0.0. A
+/// simplified summary with only one percentage still reads that percentage.
 ///
 /// # Complexity
 /// - Time: O(n) where n is output length
-/// - Cyclomatic: 4
+/// - Cyclomatic: 7
 #[provable_contracts_macros::contract("pmat-core.yaml", equation = "check_compliance")]
 fn parse_coverage_from_output(output: &str) -> f64 {
-    // Look for "TOTAL.*X.XX%"
     for line in output.lines() {
-        if line.contains("TOTAL") {
-            if let Some(pct) = line
-                .split_whitespace()
-                .find(|s| s.ends_with('%'))
-                .and_then(|s| s.trim_end_matches('%').parse::<f64>().ok())
-            {
-                return pct;
+        let mut fields = line.split_whitespace();
+        if fields.next() != Some("TOTAL") {
+            continue;
+        }
+        let cells: Vec<&str> = fields.collect();
+        // The full row has three columns (count, missed, percentage) per group:
+        // regions, functions, lines and branches. The lines group is the third.
+        if cells.len() >= 9 {
+            let lines_cell = cells.chunks(3).nth(2).and_then(|group| group.last().copied());
+            match lines_cell {
+                // A percentage of nothing is `-`: no lines were instrumented.
+                Some("-") => return 0.0,
+                Some(cell) => {
+                    return cell
+                        .strip_suffix('%')
+                        .and_then(|value| value.parse::<f64>().ok())
+                        .unwrap_or(0.0);
+                }
+                None => {}
             }
+        }
+        // A simplified summary has a single percentage on the row.
+        if let Some(pct) = cells
+            .iter()
+            .filter_map(|cell| cell.strip_suffix('%'))
+            .find_map(|value| value.parse::<f64>().ok())
+        {
+            return pct;
         }
     }
     0.0

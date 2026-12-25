@@ -44,6 +44,28 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_coverage_uses_lines_from_llvm_cov_total() {
+        // cargo llvm-cov --summary-only: TOTAL, then regions, functions, lines
+        // and branches, each as count, missed and percentage.
+        let output = "Filename  Regions  Missed Regions  Cover  Functions  Missed Functions  Executed  Lines  Missed Lines  Cover  Branches  Missed Branches  Cover\n\
+                      TOTAL  1759  613  65.15%  144  25  82.64%  4228  1319  68.80%  1620  506  68.77%\n";
+        assert_eq!(parse_coverage_from_output(output), 68.8);
+    }
+
+    #[test]
+    fn test_parse_coverage_reads_lines_not_regions() {
+        // Regions pass the 80% limit while lines do not; the gate must use lines.
+        let output = "TOTAL  100  5  95.00%  10  0  100.00%  1000  300  70.00%  50  10  80.00%";
+        assert_eq!(parse_coverage_from_output(output), 70.0);
+    }
+
+    #[test]
+    fn test_parse_coverage_dash_for_lines_is_zero() {
+        let output = "TOTAL  241150  203105  15.78%  17533  14596  16.75%  0  0  -  0  0  -";
+        assert_eq!(parse_coverage_from_output(output), 0.0);
+    }
+
+    #[test]
     fn test_format_report_pass() {
         use std::time::Duration;
 
